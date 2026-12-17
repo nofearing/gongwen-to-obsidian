@@ -4,29 +4,70 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236d4aff%22/%3E%3Cpath%20d%3D%22M18%2010h20l10%2010v34H18z%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M38%2010v10h10z%22%20fill%3D%22%23cfc3ff%22/%3E%3Cpath%20d%3D%22M24%2029h18M24%2037h18M24%2045h11%22%20stroke%3D%22%236d4aff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%231f3a5f%22/%3E%3Cpath%20d%3D%22M18%2010h20l10%2010v34H18z%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M38%2010v10h10z%22%20fill%3D%22%23b8c7da%22/%3E%3Cpath%20d%3D%22M24%2029h18M24%2037h18M24%2045h11%22%20stroke%3D%22%231f3a5f%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E">
 <title>公文轉 Obsidian 筆記</title>
 <style>
-body{font-family:system-ui,"Microsoft JhengHei",sans-serif;max-width:1100px;margin:20px auto;padding:0 16px;color:#222;background:#fafafa}
-h1{font-size:22px}
-#drop{border:2px dashed #888;border-radius:10px;padding:24px;text-align:center;background:#fff}
-#drop.on{background:#eef5ff}
-.grid{display:grid;grid-template-columns:320px 1fr;gap:16px;margin-top:16px}
-label{display:block;font-size:13px;margin:8px 0 2px;color:#555}
-input[type=text],input[type=date],select{width:100%;box-sizing:border-box;padding:6px}
-textarea{width:100%;height:520px;box-sizing:border-box;padding:10px;font:14px/1.7 Consolas,"Microsoft JhengHei",monospace}
-button{padding:7px 14px;margin:6px 6px 0 0;cursor:pointer}
-#msg{color:#0a6b2d;min-height:1.4em}
-.ck label{display:inline-block;margin-right:12px}
+:root{--navy:#1f3a5f;--line:#d5dbe3;--bg:#f3f5f8;--muted:#5c6773}
+*{box-sizing:border-box}
+body{font-family:system-ui,"Microsoft JhengHei",sans-serif;margin:0;color:#1f2630;background:var(--bg);font-size:14px}
+header{background:var(--navy);color:#fff}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+header .wrap{display:flex;align-items:center;gap:12px;padding-top:12px;padding-bottom:12px;flex-wrap:wrap}
+h1{font-size:19px;margin:0;letter-spacing:1px}
+.sub{margin-left:auto;font-size:13px;opacity:.85}
+details{position:relative}
+summary{cursor:pointer;list-style:none;border:1px solid #ffffff66;border-radius:4px;padding:1px 8px;font-size:12px}
+details ul{position:absolute;top:28px;left:0;z-index:5;width:320px;margin:0;padding:10px 14px 10px 28px;background:#fff;color:#1f2630;border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 18px #0002;line-height:1.8}
+main.wrap{padding-top:18px;padding-bottom:30px}
+#drop{border:1px dashed #8a99ad;border-radius:6px;padding:38px 20px;text-align:center;background:#fff}
+#drop strong{display:block;font-size:17px;color:var(--navy);margin:8px 0 4px}
+#drop p{margin:0 0 12px;color:var(--muted)}
+#drop.on{background:#e8eef6;border-color:var(--navy)}
+#drop.small{padding:10px 16px;display:flex;align-items:center;gap:14px;text-align:left;flex-wrap:wrap}
+#drop.small svg,#drop.small p{display:none}
+#drop.small strong{display:inline;font-size:14px;margin:0}
+.grid{display:grid;grid-template-columns:330px 1fr;gap:16px;margin-top:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:14px 16px;min-width:0}
+h2{font-size:14px;color:var(--navy);margin:0 0 8px;padding-left:8px;border-left:4px solid var(--navy)}
+label{display:block;font-size:12.5px;margin:9px 0 3px;color:var(--muted)}
+input[type=text],input[type=date],select,textarea{width:100%;border:1px solid #c3ccd7;border-radius:4px;background:#fff;color:inherit}
+input[type=text],input[type=date],select{padding:7px 8px;font:inherit}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid #5b86bd;outline-offset:1px}
+textarea{height:560px;padding:12px;font:14px/1.75 Consolas,"Microsoft JhengHei",monospace;resize:vertical}
+.ck{margin-top:10px;border-top:1px solid var(--line);padding-top:4px}
+.ck label{color:inherit}
+#stats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#stats span{border:1px solid var(--line);border-radius:4px;padding:3px 9px;background:#eef2f7;font-size:12.5px}
+#stats span.zero{background:#fff;color:#8791a0}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+button{font:inherit;padding:8px 16px;border-radius:4px;border:1px solid var(--navy);background:#fff;color:var(--navy);cursor:pointer}
+button.primary{background:var(--navy);color:#fff}
+button:hover{filter:brightness(1.1)}
+#msg{color:#0a6b2d;min-height:1.4em;margin-top:8px}
 [hidden]{display:none!important}
-@media(max-width:760px){.grid{grid-template-columns:1fr}}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.sub{margin-left:0}}
 </style>
 </head>
 <body>
-<h1>公文轉 Obsidian 筆記（離線版）</h1>
-<div id="drop">把公文 HTML 檔拖到這裡（可一次多份），或 <input type="file" id="file" accept=".html,.htm" multiple></div>
+<header><div class="wrap">
+  <h1>公文轉 Obsidian 筆記</h1>
+  <details><summary>v1.2.0</summary><ul>
+    <li>v1.2.0 納入承辦單位加註意見；版面改版；顯示意見擷取摘要</li>
+    <li>v1.1.0 納入核稿與決行意見；排除刪除重簽的意見</li>
+    <li>v1.0.0 初版</li>
+  </ul></details>
+  <span class="sub">離線處理，公文不會上傳</span>
+</div></header>
+<main class="wrap">
+<div id="drop">
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#1f3a5f" stroke-width="1.5" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 17v3h16v-3"/></svg>
+  <strong>拖放公文 HTML 檔到這裡</strong>
+  <p>可一次多份</p>
+  <input type="file" id="file" accept=".html,.htm" multiple>
+</div>
 <div class="grid" id="work" hidden>
-<div>
+<div class="card">
+  <h2>筆記屬性</h2>
   <label>已載入公文</label><select id="list"></select>
   <label>檔名</label><input type="text" id="f_name">
   <label>會辦日期</label><input type="date" id="f_date">
@@ -41,12 +82,15 @@ button{padding:7px 14px;margin:6px 6px 0 0;cursor:pointer}
     <label><input type="checkbox" id="o_log"> 核章紀錄</label>
   </div>
 </div>
-<div>
-  <textarea id="md" spellcheck="false"></textarea>
-  <button id="save">存到 Obsidian 資料夾</button><button id="dl">下載 MD</button><button id="copy">複製</button>
-  <div id="msg"></div>
+<div class="card">
+  <h2>擷取結果</h2>
+  <div id="stats"></div>
+  <textarea id="md" spellcheck="false" aria-label="Markdown 預覽"></textarea>
+  <div class="actions"><button class="primary" id="save">存到 Obsidian 資料夾</button><button id="dl">下載 MD</button><button id="copy">複製</button></div>
+  <div id="msg" role="status"></div>
 </div>
 </div>
+</main>
 <script>
 const $=id=>document.getElementById(id);
 const clean=s=>(s||'').replace(/[\u200B\uFEFF]/g,'').replace(/\u00a0/g,' ').replace(/[ \t\r\n]+/g,' ').trim();
@@ -131,7 +175,7 @@ function parse(html){
   const owner=logs.find(l=>l.area==='undertakes_signarea');
   const seal=q('#undertakes_signarea #empName',page);
   const last=counter.length?counter[counter.length-1].time.split(' ')[0]:'';
-  const opinions=logs.filter(l=>l.area!=='undertakes_signarea'&&l.opinion.length);
+  const opinions=logs.filter(l=>l.opinion.length);
   return{subject,sections,logs,counter,opinions,
     no:txt('#SerialNo')||txt('#DocumentNo').replace(/^M/,''),
     unit:txt('[data-twedr="創文單位"]',page),
@@ -172,7 +216,11 @@ function remember(a){const h=[...new Set([...a.split(/[、,，]/).map(s=>s.trim(
 function fillAttrs(){$('attrs').replaceChildren(...[...new Set([...history(),'修訂法規'])].map(v=>new Option(v,v)))}
 
 function render(){$('md').value=cur.text=build(cur)}
-function show(i){cur=docs[i];for(const k in fields)$(fields[k]).value=cur.meta[k];if(cur.text)$('md').value=cur.text;else render()}
+function stats(d){
+  $('stats').replaceChildren(...[['承辦','undertakes'],['會辦','countersign'],['核稿','approval'],['決行','instructions']].map(([n,k])=>{
+    const c=d.opinions.filter(o=>o.area===k+'_signarea').length,e=document.createElement('span');
+    e.textContent=`${n}意見 ${c}`;if(!c)e.className='zero';return e}))}
+function show(i){cur=docs[i];stats(cur);for(const k in fields)$(fields[k]).value=cur.meta[k];if(cur.text)$('md').value=cur.text;else render()}
 async function load(files){
   const bad=[];
   for(const f of files){
@@ -185,7 +233,7 @@ async function load(files){
     }catch(e){bad.push(f.name+'：'+e.message)}
   }
   if(docs.length){
-    $('work').hidden=false;
+    $('work').hidden=false;$('drop').classList.add('small');
     $('list').replaceChildren(...docs.map((d,i)=>new Option(d.no+' '+d.meta.name,i)));
     $('list').value=docs.length-1;show(docs.length-1);
   }
