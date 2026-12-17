@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236d4aff%22/%3E%3Cpath%20d%3D%22M18%2010h20l10%2010v34H18z%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M38%2010v10h10z%22%20fill%3D%22%23cfc3ff%22/%3E%3Cpath%20d%3D%22M24%2029h18M24%2037h18M24%2045h11%22%20stroke%3D%22%236d4aff%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E">
+<title>公文轉 Obsidian 筆記</title>
+<style>
+body{font-family:system-ui,"Microsoft JhengHei",sans-serif;max-width:1100px;margin:20px auto;padding:0 16px;color:#222;background:#fafafa}
+h1{font-size:22px}
+#drop{border:2px dashed #888;border-radius:10px;padding:24px;text-align:center;background:#fff}
+#drop.on{background:#eef5ff}
+.grid{display:grid;grid-template-columns:320px 1fr;gap:16px;margin-top:16px}
+label{display:block;font-size:13px;margin:8px 0 2px;color:#555}
+input[type=text],input[type=date],select{width:100%;box-sizing:border-box;padding:6px}
+textarea{width:100%;height:520px;box-sizing:border-box;padding:10px;font:14px/1.7 Consolas,"Microsoft JhengHei",monospace}
+button{padding:7px 14px;margin:6px 6px 0 0;cursor:pointer}
+#msg{color:#0a6b2d;min-height:1.4em}
+.ck label{display:inline-block;margin-right:12px}
+[hidden]{display:none!important}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<h1>公文轉 Obsidian 筆記（離線版）</h1>
+<div id="drop">把公文 HTML 檔拖到這裡（可一次多份），或 <input type="file" id="file" accept=".html,.htm" multiple></div>
+<div class="grid" id="work" hidden>
+<div>
+  <label>已載入公文</label><select id="list"></select>
+  <label>檔名</label><input type="text" id="f_name">
+  <label>會辦日期</label><input type="date" id="f_date">
+  <label>案件屬性（多項用、分隔）</label><input type="text" id="f_attr" list="attrs"><datalist id="attrs"></datalist>
+  <label>承辦單位</label><input type="text" id="f_unit">
+  <label>公文文號</label><input type="text" id="f_no">
+  <label>承辦人</label><input type="text" id="f_person">
+  <label>內容大要</label><input type="text" id="f_summary">
+  <div class="ck">
+    <label><input type="checkbox" id="o_space" checked> 中文與數字間加空格</label>
+    <label><input type="checkbox" id="o_att"> 附件清單</label>
+    <label><input type="checkbox" id="o_log"> 核章紀錄</label>
+  </div>
+</div>
+<div>
+  <textarea id="md" spellcheck="false"></textarea>
+  <button id="save">存到 Obsidian 資料夾</button><button id="dl">下載 MD</button><button id="copy">複製</button>
+  <div id="msg"></div>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const clean=s=>(s||'').replace(/[\u200B\uFEFF]/g,'').replace(/\u00a0/g,' ').replace(/[ \t\r\n]+/g,' ').trim();
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const rocToISO=s=>{const m=(s||'').match(/(\d{2,3})\D+(\d{1,2})\D+(\d{1,2})/);return m?`${+m[1]+1911}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`:''};
+
+// 將段落內容轉成 Markdown 行（支援多層條列、換行、表格）
+function toLines(root){
+  const out=[];let buf='';
+  const flush=()=>{const t=clean(buf);if(t)out.push(t);buf=''};
+  (function walk(n,depth){
+    if(n.nodeType===3){buf+=n.nodeValue.replace(/\s+/g,' ');return}
+    if(n.nodeType!==1||/^(SCRIPT|STYLE)$/.test(n.tagName))return;
+    if(n.tagName==='BR'){flush();return}
+    if(n.tagName==='TABLE'){
+      flush();
+      const rows=[...n.rows].map(r=>[...r.cells].map(c=>clean(c.textContent).replace(/\|/g,'\\|')));
+      if(rows.length){out.push('','| '+rows[0].join(' | ')+' |','|'+rows[0].map(()=>' --- |').join(''));
+        rows.slice(1).forEach(r=>out.push('| '+r.join(' | ')+' |'));out.push('')}
+      return;
+    }
+    if(n.tagName==='LI'){
+      flush();
+      const level=+(n.parentElement.getAttribute('data-numeric-level')||depth||1);
+      const num=n.querySelector(':scope>[data-class=ListItemSerialNumber]');
+      buf='　'.repeat(Math.max(level-1,0)*2)+(num?clean(num.textContent):'');
+      const pad=buf.match(/^　*/)[0];
+      [...n.childNodes].filter(c=>c!==num).forEach(c=>walk(c,level+1));
+      const t=clean(buf.slice(pad.length));if(t)out.push(pad+t);buf='';
+      return;
+    }
+    const block=/^(P|DIV|OL|UL)$/.test(n.tagName);
+    if(block)flush();
+    n.childNodes.forEach(c=>walk(c,depth));
+    if(block)flush();
+  })(root,0);
+  flush();
+  return out;
+}
+
+function parse(html){
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  const q=(s,r=doc)=>r.querySelector(s);
+  const txt=(s,r=doc)=>{const e=q(s,r);return e?clean(e.textContent):''};
+  const page=q('#文稿頁面')||doc.body;
+  const subject=toLines(q('[data-twedr="主旨"]',page)||doc.createElement('div')).join('');
+  if(!subject)throw new Error('找不到「主旨」，可能不是這套公文系統的 HTML');
+  const sections=[...page.querySelectorAll('section[data-class=Paragraph]')]
+    .filter(s=>!q('[data-twedr="主旨"]',s))
+    .map(s=>({name:txt('[data-class=ParagraphName]',s).replace(/[：:]$/,''),
+      lines:toLines(q('[data-class=ParagraphTextBlock]',s)||s)}))
+    .filter(s=>s.lines.length);
+  const logs=[...doc.querySelectorAll('#異動紀錄 [data-twedr="簽核點定義"]')].map(step=>{
+    const info=q('[data-twedr-ext="版本資訊"]>li',step)||step;
+    const op=q('[data-twedr="簽核意見"]',step);
+    return{time:txt('[data-twedr="簽章時間"]',info),unit:txt('[data-twedr="單位"]',info),
+      title:txt('[data-twedr-ext="職稱"]',info),name:txt('[data-twedr="姓名"]',info),
+      proxy:txt('[data-twedr-ext="是否為代理"]',info)==='true',
+      area:txt('[data-twedr-ext="簽核區域識別"]',step),
+      opinion:op?toLines(op):[]};
+  });
+  const counter=logs.filter(l=>l.area==='countersign_signarea');
+  const owner=logs.find(l=>l.area==='undertakes_signarea');
+  const seal=q('#undertakes_signarea #empName',page);
+  const last=counter.length?counter[counter.length-1].time.split(' ')[0]:'';
+  return{subject,sections,logs,counter,
+    no:txt('#SerialNo')||txt('#DocumentNo').replace(/^M/,''),
+    unit:txt('[data-twedr="創文單位"]',page),
+    person:owner?owner.name:(seal?clean(seal.textContent):''),
+    counterUnit:txt('[data-twedr="會辦單位"]',page),
+    attachments:[...doc.querySelectorAll('#附件資訊 [data-twedr="附件名稱"]')].map(e=>clean(e.textContent)),
+    date:rocToISO(last)||today()};
+}
+
+const space=s=>s.replace(/([\u4e00-\u9fff])(?=[A-Za-z0-9])/g,'$1 ').replace(/([A-Za-z0-9%])(?=[\u4e00-\u9fff])/g,'$1 ');
+const yaml=s=>{s=(s||'').trim();return /[:#\[\]{}"'|>&*!%@`,]|^[-?]/.test(s)?JSON.stringify(s):s};
+
+function build(d){
+  const sp=s=>$('o_space').checked?space(s):s;
+  const m=d.meta;
+  const attrs=m.attr.split(/[、,，]/).map(s=>s.trim()).filter(Boolean);
+  const L=['---',`會辦日期: ${m.date}`,'案件屬性:',...attrs.map(a=>'  - '+yaml(a)),
+    `承辦單位: ${yaml(m.unit)}`,`公文文號: ${yaml(m.no)}`,`內容大要: ${yaml(m.summary)}`,
+    `承辦人: ${yaml(m.person)}`,`創建日期: ${today()}`,`最後修改: ${today()}`,'---','',
+    '> [!tip] 公文系統已加入追蹤','','#錄案 ','','主旨：'+sp(d.subject),''];
+  d.sections.forEach(s=>L.push(s.name+'：',...s.lines.map(sp),''));
+  const ops=d.counter.filter(c=>c.opinion.length);
+  ops.forEach(c=>L.push('',`> [!quote] ${c.unit} | ${c.title} ${c.name} | ${c.time}`,...c.opinion.map(x=>'> '+sp(x))));
+  if(!ops.length)L.push('',`> [!quote] 會辦意見（${d.counterUnit}）`,'> ');
+  if($('o_att').checked&&d.attachments.length)L.push('','附件：',...d.attachments.map((a,i)=>`${i+1}. ${a}`));
+  if($('o_log').checked&&d.logs.length)L.push('','> [!note]- 核章紀錄',
+    ...d.logs.map(l=>`> - ${l.time}　${l.unit} ${l.title} ${l.name}${l.proxy?'（代）':''}`));
+  return L.join('\n')+'\n';
+}
+
+let docs=[],cur=null,dir=null;
+const fields={name:'f_name',date:'f_date',attr:'f_attr',unit:'f_unit',no:'f_no',person:'f_person',summary:'f_summary'};
+const shortName=s=>s.replace(/^有關/,'').replace(/(一案|乙案)?[，,]?(簽請|請|敬請)[^，。]*。?$/,'').replace(/。$/,'').slice(0,50);
+const safe=s=>(s.replace(/[\\/:*?"<>|#^\[\]]/g,'').trim()||'公文')+'.md';
+const history=()=>{try{return JSON.parse(localStorage.getItem('gw_attrs'))||[]}catch(e){return[]}};
+function remember(a){const h=[...new Set([...a.split(/[、,，]/).map(s=>s.trim()).filter(Boolean),...history()])];
+  try{localStorage.setItem('gw_attrs',JSON.stringify(h.slice(0,30)))}catch(e){}fillAttrs()}
+function fillAttrs(){$('attrs').replaceChildren(...[...new Set([...history(),'修訂法規'])].map(v=>new Option(v,v)))}
+
+function render(){$('md').value=cur.text=build(cur)}
+function show(i){cur=docs[i];for(const k in fields)$(fields[k]).value=cur.meta[k];if(cur.text)$('md').value=cur.text;else render()}
+async function load(files){
+  const bad=[];
+  for(const f of files){
+    try{
+      const buf=await f.arrayBuffer();let html=new TextDecoder('utf-8').decode(buf);
+      if(html.includes('\uFFFD'))html=new TextDecoder('big5').decode(buf);
+      const d=parse(html);
+      d.meta={name:shortName(d.subject),date:d.date,attr:'',unit:d.unit,no:d.no,person:d.person,summary:''};
+      docs.push(d);
+    }catch(e){bad.push(f.name+'：'+e.message)}
+  }
+  if(docs.length){
+    $('work').hidden=false;
+    $('list').replaceChildren(...docs.map((d,i)=>new Option(d.no+' '+d.meta.name,i)));
+    $('list').value=docs.length-1;show(docs.length-1);
+  }
+  if(bad.length)alert(bad.join('\n'));
+}
+$('file').onchange=e=>{load([...e.target.files]);e.target.value=''};
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('on')};
+$('drop').ondragleave=()=>$('drop').classList.remove('on');
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('on');load([...e.dataTransfer.files])};
+$('list').onchange=e=>show(+e.target.value);
+// 欄位或選項變更時重新產生（會覆蓋右側手動修改）
+for(const k in fields)$(fields[k]).oninput=e=>{cur.meta[k]=e.target.value;if(k!=='name')render()};
+['o_space','o_att','o_log'].forEach(id=>$(id).onchange=()=>{docs.forEach(d=>d.text='');render()});
+$('md').oninput=()=>cur.text=$('md').value;
+
+const say=s=>$('msg').textContent=s;
+function download(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$('md').value],{type:'text/markdown'}));
+  a.download=safe(cur.meta.name);a.click();remember(cur.meta.attr);say('已下載 '+a.download)}
+$('dl').onclick=download;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('md').value)}catch(e){$('md').select();document.execCommand('copy')}say('已複製')};
+$('save').onclick=async()=>{
+  if(!window.showDirectoryPicker){say('此瀏覽器不支援直接存檔，改用下載');return download()}
+  try{
+    dir=dir||await showDirectoryPicker({mode:'readwrite'});
+    const name=safe(cur.meta.name);
+    let exists=true;try{await dir.getFileHandle(name)}catch(e){if(e.name==='NotFoundError')exists=false;else throw e}
+    if(exists&&!confirm(name+' 已存在，要覆蓋嗎？'))return;
+    const w=await (await dir.getFileHandle(name,{create:true})).createWritable();
+    await w.write($('md').value);await w.close();
+    remember(cur.meta.attr);say(`已存到 ${dir.name}/${name}`);
+  }catch(e){if(e.name!=='AbortError')say('存檔失敗：'+e.message+'（可改用下載）')}
+};
+fillAttrs();
+</script>
+</body>
+</html>
