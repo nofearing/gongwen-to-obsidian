@@ -99,20 +99,40 @@ function parse(html){
     .map(s=>({name:txt('[data-class=ParagraphName]',s).replace(/[：:]$/,''),
       lines:toLines(q('[data-class=ParagraphTextBlock]',s)||s)}))
     .filter(s=>s.lines.length);
+  // 被刪除重簽的簽核物件不列入
+  const actions=[...doc.querySelectorAll('#異動紀錄 [data-twedr-ext="簽核動作"]')];
+  const deleted=new Set(actions.filter(a=>txt('[data-twedr-ext="簽核類型"]',a).startsWith('刪除'))
+    .map(a=>txt('[data-twedr-ext="簽核物件識別"]',a)));
+  // 版面上的意見（保留換行；跨頁被切開的部分接回）
+  const shown=step=>{
+    const out=[];
+    [...page.querySelectorAll('[data-twedr="簽核物件"]')].filter(x=>x.dataset.signStep===step).forEach(x=>{
+      const box=q('.signinput_div',x);
+      if(!box||box.style.display==='none')return;
+      const lines=toLines(box);
+      if(lines.length&&out.length&&!/[。：；！？]$/.test(out[out.length-1]))out[out.length-1]+=lines.shift();
+      out.push(...lines);
+    });
+    return out;
+  };
   const logs=[...doc.querySelectorAll('#異動紀錄 [data-twedr="簽核點定義"]')].map(step=>{
     const info=q('[data-twedr-ext="版本資訊"]>li',step)||step;
-    const op=q('[data-twedr="簽核意見"]',step);
-    return{time:txt('[data-twedr="簽章時間"]',info),unit:txt('[data-twedr="單位"]',info),
-      title:txt('[data-twedr-ext="職稱"]',info),name:txt('[data-twedr="姓名"]',info),
+    const act=[...step.querySelectorAll('[data-twedr-ext="簽核動作"]')].find(a=>
+      !txt('[data-twedr-ext="簽核類型"]',a).startsWith('刪除')&&!deleted.has(txt('[data-twedr-ext="簽核物件識別"]',a)));
+    if(!act)return null;
+    let opinion=shown(step.id);
+    if(!opinion.length)opinion=[...act.querySelectorAll('[data-twedr="簽核意見"]')].flatMap(toLines);
+    return{time:txt('[data-twedr="簽章時間"]',info).replace(/\d+:\d+:\d+/,t=>t.split(':').map(n=>n.padStart(2,'0')).join(':')),
+      unit:txt('[data-twedr="單位"]',info),title:txt('[data-twedr-ext="職稱"]',info),name:txt('[data-twedr="姓名"]',info),
       proxy:txt('[data-twedr-ext="是否為代理"]',info)==='true',
-      area:txt('[data-twedr-ext="簽核區域識別"]',step),
-      opinion:op?toLines(op):[]};
-  });
+      area:txt('[data-twedr-ext="簽核區域識別"]',act),opinion};
+  }).filter(Boolean);
   const counter=logs.filter(l=>l.area==='countersign_signarea');
   const owner=logs.find(l=>l.area==='undertakes_signarea');
   const seal=q('#undertakes_signarea #empName',page);
   const last=counter.length?counter[counter.length-1].time.split(' ')[0]:'';
-  return{subject,sections,logs,counter,
+  const opinions=logs.filter(l=>l.area!=='undertakes_signarea'&&l.opinion.length);
+  return{subject,sections,logs,counter,opinions,
     no:txt('#SerialNo')||txt('#DocumentNo').replace(/^M/,''),
     unit:txt('[data-twedr="創文單位"]',page),
     person:owner?owner.name:(seal?clean(seal.textContent):''),
@@ -133,7 +153,7 @@ function build(d){
     `承辦人: ${yaml(m.person)}`,`創建日期: ${today()}`,`最後修改: ${today()}`,'---','',
     '> [!tip] 公文系統已加入追蹤','','#錄案 ','','主旨：'+sp(d.subject),''];
   d.sections.forEach(s=>L.push(s.name+'：',...s.lines.map(sp),''));
-  const ops=d.counter.filter(c=>c.opinion.length);
+  const ops=d.opinions;
   ops.forEach(c=>L.push('',`> [!quote] ${c.unit} | ${c.title} ${c.name} | ${c.time}`,...c.opinion.map(x=>'> '+sp(x))));
   if(!ops.length)L.push('',`> [!quote] 會辦意見（${d.counterUnit}）`,'> ');
   if($('o_att').checked&&d.attachments.length)L.push('','附件：',...d.attachments.map((a,i)=>`${i+1}. ${a}`));
