@@ -51,7 +51,8 @@ button:hover{filter:brightness(1.1)}
 <body>
 <header><div class="wrap">
   <h1>公文轉 Obsidian 筆記</h1>
-  <details><summary>v1.2.0</summary><ul>
+  <details><summary>v1.3.0</summary><ul>
+    <li>v1.3.0 支援函等其他版型；跨頁條列接回</li>
     <li>v1.2.0 納入承辦單位加註意見；版面改版；顯示意見擷取摘要</li>
     <li>v1.1.0 納入核稿與決行意見；排除刪除重簽的意見</li>
     <li>v1.0.0 初版</li>
@@ -80,6 +81,7 @@ button:hover{filter:brightness(1.1)}
     <label><input type="checkbox" id="o_space" checked> 中文與數字間加空格</label>
     <label><input type="checkbox" id="o_att"> 附件清單</label>
     <label><input type="checkbox" id="o_log"> 核章紀錄</label>
+    <label><input type="checkbox" id="o_to"> 正本、副本</label>
   </div>
 </div>
 <div class="card">
@@ -117,9 +119,11 @@ function toLines(root){
       const level=+(n.parentElement.getAttribute('data-numeric-level')||depth||1);
       const num=n.querySelector(':scope>[data-class=ListItemSerialNumber]');
       buf='　'.repeat(Math.max(level-1,0)*2)+(num?clean(num.textContent):'');
+      const cont=num&&num.style.visibility==='hidden';
+      if(cont)buf='';
       const pad=buf.match(/^　*/)[0];
       [...n.childNodes].filter(c=>c!==num).forEach(c=>walk(c,level+1));
-      const t=clean(buf.slice(pad.length));if(t)out.push(pad+t);buf='';
+      const t=clean(buf.slice(pad.length));if(t)out.push(cont?'\u0001'+t:pad+t);buf='';
       return;
     }
     const block=/^(P|DIV|OL|UL)$/.test(n.tagName);
@@ -136,13 +140,32 @@ function parse(html){
   const q=(s,r=doc)=>r.querySelector(s);
   const txt=(s,r=doc)=>{const e=q(s,r);return e?clean(e.textContent):''};
   const page=q('#文稿頁面')||doc.body;
-  const subject=toLines(q('[data-twedr="主旨"]',page)||doc.createElement('div')).join('');
-  if(!subject)throw new Error('找不到「主旨」，可能不是這套公文系統的 HTML');
-  const sections=[...page.querySelectorAll('section[data-class=Paragraph]')]
-    .filter(s=>!q('[data-twedr="主旨"]',s))
-    .map(s=>({name:txt('[data-class=ParagraphName]',s).replace(/[：:]$/,''),
-      lines:toLines(q('[data-class=ParagraphTextBlock]',s)||s)}))
-    .filter(s=>s.lines.length);
+  const kind=(q('[templatename]')?.getAttribute('templatename')||txt('[data-twedr="公文類別"]')||'公文').trim();
+  // 依段名收集段落；跨頁的同名段落合併
+  const secs=[];
+  page.querySelectorAll('[data-class=Paragraph]').forEach(sec=>{
+    const block=q('[data-class=ParagraphTextBlock]',sec);if(!block)return;
+    const name=txt('[data-class=ParagraphName]',sec).replace(/[：:]$/,'');
+    let item=secs.find(x=>x.name===name);
+    if(!item)secs.push(item={name,lines:[]});
+    toLines(block).forEach(l=>{
+      if(l[0]!=='\u0001')item.lines.push(l);
+      else if(item.lines.length)item.lines[item.lines.length-1]+=l.slice(1);
+      else item.lines.push(l.slice(1));
+    });
+  });
+  let subject=(secs.find(x=>x.name==='主旨')?.lines||[]).join('');
+  if(!subject){const e=q('[data-twedr="主旨"]',page)||q('#主旨文字',page);if(e)subject=toLines(e).join('')}
+  const sections=secs.filter(x=>x.name!=='主旨'&&x.lines.length);
+  // 沒有標準段落的版型（例如部分便簽）：擷取版面上的文字區塊
+  let generic=false;
+  if(!secs.length){
+    const lines=[...page.querySelectorAll('article [data-class=TextBlock]')]
+      .filter(e=>!e.closest('[data-twedr="簽核物件"],#signArea,[data-class=InputSelectBlock],#主旨文字,[data-twedr="主旨"],[data-twedr="正本"],[data-twedr="副本"]')&&!e.parentElement.closest('[data-class=TextBlock]'))
+      .flatMap(toLines);
+    if(!lines.length&&!subject)throw new Error('擷取不到內文，請確認是公文系統匯出的 HTML');
+    if(lines.length)sections.push({name:'內文',lines});generic=true;
+  }
   // 被刪除重簽的簽核物件不列入
   const actions=[...doc.querySelectorAll('#異動紀錄 [data-twedr-ext="簽核動作"]')];
   const deleted=new Set(actions.filter(a=>txt('[data-twedr-ext="簽核類型"]',a).startsWith('刪除'))
@@ -176,8 +199,16 @@ function parse(html){
   const seal=q('#undertakes_signarea #empName',page);
   const last=counter.length?counter[counter.length-1].time.split(' ')[0]:'';
   const opinions=logs.filter(l=>l.opinion.length);
-  return{subject,sections,logs,counter,opinions,
-    no:txt('#SerialNo')||txt('#DocumentNo').replace(/^M/,''),
+  const bar=[...doc.querySelectorAll('[id="條碼"] text')].map(e=>clean(e.textContent)).find(t=>/^\d{8,}$/.test(t))||'';
+  const word=q('[data-twedr="發文字號"]');
+  const letter=kind==='函'?{
+    '發文機關':txt('#全銜'),
+    '發文字號':word?clean(word.textContent).replace(/\s+/g,''):'',
+    '發文日期':rocToISO(txt('[data-twedr="發文日期"]'))}:{};
+  return{kind,generic,letter,subject,sections,logs,counter,opinions,
+    recipients:['正本','副本'].map(n=>[n,txt(`[data-twedr="${n}"]`,page)]).filter(x=>x[1]),
+    attText:txt('[data-twedr="附件"] [data-twedr="文字"]'),
+    no:txt('#SerialNo')||txt('#DocumentNo').replace(/^M/,'')||bar,
     unit:txt('[data-twedr="創文單位"]',page),
     person:owner?owner.name:(seal?clean(seal.textContent):''),
     counterUnit:txt('[data-twedr="會辦單位"]',page),
@@ -194,13 +225,17 @@ function build(d){
   const attrs=m.attr.split(/[、,，]/).map(s=>s.trim()).filter(Boolean);
   const L=['---',`會辦日期: ${m.date}`,'案件屬性:',...attrs.map(a=>'  - '+yaml(a)),
     `承辦單位: ${yaml(m.unit)}`,`公文文號: ${yaml(m.no)}`,`內容大要: ${yaml(m.summary)}`,
-    `承辦人: ${yaml(m.person)}`,`創建日期: ${today()}`,`最後修改: ${today()}`,'---','',
-    '> [!tip] 公文系統已加入追蹤','','#錄案 ','','主旨：'+sp(d.subject),''];
+    `承辦人: ${yaml(m.person)}`,...Object.entries(d.letter).filter(x=>x[1]).map(([k,v])=>`${k}: ${yaml(v)}`),`創建日期: ${today()}`,`最後修改: ${today()}`,'---','',
+    '> [!tip] 公文系統已加入追蹤','','#錄案 ',''];
+  if(d.subject)L.push('主旨：'+sp(d.subject),'');
   d.sections.forEach(s=>L.push(s.name+'：',...s.lines.map(sp),''));
   const ops=d.opinions;
   ops.forEach(c=>L.push('',`> [!quote] ${c.unit} | ${c.title} ${c.name} | ${c.time}`,...c.opinion.map(x=>'> '+sp(x))));
-  if(!ops.length)L.push('',`> [!quote] 會辦意見（${d.counterUnit}）`,'> ');
-  if($('o_att').checked&&d.attachments.length)L.push('','附件：',...d.attachments.map((a,i)=>`${i+1}. ${a}`));
+  // 簽類公文沒有意見時保留空白區塊；來文等沒有簽核資料者不加
+  if(!ops.length&&d.logs.length)L.push('',`> [!quote] 會辦意見（${d.counterUnit}）`,'> ');
+  if($('o_to').checked&&d.recipients.length)L.push('',...d.recipients.map(([n,v])=>n+'：'+v));
+  const atts=d.attachments.length?d.attachments:(d.attText?[d.attText]:[]);
+  if($('o_att').checked&&atts.length)L.push('','附件：',...atts.map((a,i)=>`${i+1}. ${a}`));
   if($('o_log').checked&&d.logs.length)L.push('','> [!note]- 核章紀錄',
     ...d.logs.map(l=>`> - ${l.time}　${l.unit} ${l.title} ${l.name}${l.proxy?'（代）':''}`));
   return L.join('\n')+'\n';
@@ -219,7 +254,10 @@ function render(){$('md').value=cur.text=build(cur)}
 function stats(d){
   $('stats').replaceChildren(...[['承辦','undertakes'],['會辦','countersign'],['核稿','approval'],['決行','instructions']].map(([n,k])=>{
     const c=d.opinions.filter(o=>o.area===k+'_signarea').length,e=document.createElement('span');
-    e.textContent=`${n}意見 ${c}`;if(!c)e.className='zero';return e}))}
+    e.textContent=`${n}意見 ${c}`;if(!c)e.className='zero';return e}));
+  const tag=(t)=>{const e=document.createElement('span');e.textContent=t;$('stats').prepend(e)};
+  if(d.generic)tag('⚠ 非標準版型，請核對內文');
+  tag('類型：'+d.kind)}
 function show(i){cur=docs[i];stats(cur);for(const k in fields)$(fields[k]).value=cur.meta[k];if(cur.text)$('md').value=cur.text;else render()}
 async function load(files){
   const bad=[];
@@ -228,13 +266,13 @@ async function load(files){
       const buf=await f.arrayBuffer();let html=new TextDecoder('utf-8').decode(buf);
       if(html.includes('\uFFFD'))html=new TextDecoder('big5').decode(buf);
       const d=parse(html);
-      d.meta={name:shortName(d.subject),date:d.date,attr:'',unit:d.unit,no:d.no,person:d.person,summary:''};
+      d.meta={name:shortName(d.subject||d.kind+d.no),date:d.date,attr:'',unit:d.unit,no:d.no,person:d.person,summary:''};
       docs.push(d);
     }catch(e){bad.push(f.name+'：'+e.message)}
   }
   if(docs.length){
     $('work').hidden=false;$('drop').classList.add('small');
-    $('list').replaceChildren(...docs.map((d,i)=>new Option(d.no+' '+d.meta.name,i)));
+    $('list').replaceChildren(...docs.map((d,i)=>new Option(`[${d.kind}] ${d.no} ${d.meta.name}`,i)));
     $('list').value=docs.length-1;show(docs.length-1);
   }
   if(bad.length)alert(bad.join('\n'));
@@ -246,7 +284,7 @@ $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('on');load([.
 $('list').onchange=e=>show(+e.target.value);
 // 欄位或選項變更時重新產生（會覆蓋右側手動修改）
 for(const k in fields)$(fields[k]).oninput=e=>{cur.meta[k]=e.target.value;if(k!=='name')render()};
-['o_space','o_att','o_log'].forEach(id=>$(id).onchange=()=>{docs.forEach(d=>d.text='');render()});
+['o_space','o_att','o_log','o_to'].forEach(id=>$(id).onchange=()=>{docs.forEach(d=>d.text='');render()});
 $('md').oninput=()=>cur.text=$('md').value;
 
 const say=s=>$('msg').textContent=s;
