@@ -39,6 +39,7 @@ textarea{height:560px;padding:12px;font:14px/1.75 Consolas,"Microsoft JhengHei",
 #stats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 #stats span{border:1px solid var(--line);border-radius:4px;padding:3px 9px;background:#eef2f7;font-size:12.5px}
 #stats span.zero{background:#fff;color:#8791a0}
+#stats span.warn{background:#fdecea;border-color:#f2b8b5;color:#a3261d}
 .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 button{font:inherit;padding:8px 16px;border-radius:4px;border:1px solid var(--navy);background:#fff;color:var(--navy);cursor:pointer}
 button.primary{background:var(--navy);color:#fff}
@@ -51,7 +52,8 @@ button:hover{filter:brightness(1.1)}
 <body>
 <header><div class="wrap">
   <h1>公文轉 Obsidian 筆記</h1>
-  <details><summary>v1.3.1</summary><ul>
+  <details><summary>v1.4.0</summary><ul>
+    <li>v1.4.0 提取刪除、修正前與隱藏的意見，以 bug callout 標示</li>
     <li>v1.3.1 「已載入公文」只保留最近 10 份</li>
     <li>v1.3.0 支援函等其他版型；跨頁條列接回</li>
     <li>v1.2.0 納入承辦單位加註意見；版面改版；顯示意見擷取摘要</li>
@@ -167,39 +169,60 @@ function parse(html){
     if(!lines.length&&!subject)throw new Error('擷取不到內文，請確認是公文系統匯出的 HTML');
     if(lines.length)sections.push({name:'內文',lines});generic=true;
   }
-  // 被刪除重簽的簽核物件不列入
+  const fmt=t=>t.replace(/\d+:\d+:\d+/,t=>t.split(':').map(n=>n.padStart(2,'0')).join(':'));
+  const stepTime=st=>fmt(txt('[data-twedr="簽章時間"]',q('[data-twedr-ext="版本資訊"]>li',st)||st));
+  const typeOf=a=>txt('[data-twedr-ext="簽核類型"]',a), objOf=a=>txt('[data-twedr-ext="簽核物件識別"]',a);
+  const actOpinion=a=>[...a.querySelectorAll('[data-twedr="簽核意見"]')].flatMap(toLines);
+  // 被刪除重簽的簽核物件不列入正式意見，改列為隱藏內容
   const actions=[...doc.querySelectorAll('#異動紀錄 [data-twedr-ext="簽核動作"]')];
-  const deleted=new Set(actions.filter(a=>txt('[data-twedr-ext="簽核類型"]',a).startsWith('刪除'))
-    .map(a=>txt('[data-twedr-ext="簽核物件識別"]',a)));
-  // 版面上的意見（保留換行；跨頁被切開的部分接回）
-  const shown=step=>{
+  const delAt={};
+  actions.filter(a=>typeOf(a).startsWith('刪除')).forEach(a=>delAt[objOf(a)]=stepTime(a.closest('[data-twedr="簽核點定義"]')));
+  const deleted=new Set(Object.keys(delAt));
+  // 同一簽核物件有多個版本時，最後一版以前的意見視為修正前內容
+  const versions={};
+  actions.filter(a=>!typeOf(a).startsWith('刪除')).forEach(a=>{const o=objOf(a),op=actOpinion(a);
+    if(o&&op.length)(versions[o]=versions[o]||[]).push(a)});
+  // 版面上的意見（保留換行；跨頁被切開的部分接回）；隱藏但有文字的意見框另外收集
+  const shown=(step,hid)=>{
     const out=[];
     [...page.querySelectorAll('[data-twedr="簽核物件"]')].filter(x=>x.dataset.signStep===step).forEach(x=>{
       const box=q('.signinput_div',x);
-      if(!box||box.style.display==='none')return;
+      if(!box)return;
+      if(box.style.display==='none'){const h=toLines(box);
+        if(h.length&&!hid.some(v=>v.lines.join()===h.join()))hid.push({label:'隱藏未顯示',lines:h});return}
+      if(deleted.has(x.id))return;
       const lines=toLines(box);
       if(lines.length&&out.length&&!/[。：；！？]$/.test(out[out.length-1]))out[out.length-1]+=lines.shift();
       out.push(...lines);
     });
     return out;
   };
-  const logs=[...doc.querySelectorAll('#異動紀錄 [data-twedr="簽核點定義"]')].map(step=>{
+  const entries=[...doc.querySelectorAll('#異動紀錄 [data-twedr="簽核點定義"]')].map(step=>{
     const info=q('[data-twedr-ext="版本資訊"]>li',step)||step;
-    const act=[...step.querySelectorAll('[data-twedr-ext="簽核動作"]')].find(a=>
-      !txt('[data-twedr-ext="簽核類型"]',a).startsWith('刪除')&&!deleted.has(txt('[data-twedr-ext="簽核物件識別"]',a)));
-    if(!act)return null;
-    let opinion=shown(step.id);
-    if(!opinion.length)opinion=[...act.querySelectorAll('[data-twedr="簽核意見"]')].flatMap(toLines);
-    return{time:txt('[data-twedr="簽章時間"]',info).replace(/\d+:\d+:\d+/,t=>t.split(':').map(n=>n.padStart(2,'0')).join(':')),
+    const acts=[...step.querySelectorAll('[data-twedr-ext="簽核動作"]')].filter(a=>!typeOf(a).startsWith('刪除'));
+    const act=acts.find(a=>!deleted.has(objOf(a)));
+    const hidden=[];
+    acts.forEach(a=>{const o=objOf(a),op=actOpinion(a);if(!op.length)return;
+      if(deleted.has(o)){
+        // 版面上仍留有被刪除的意見框時，用它保留原本的分行
+        const box=[...doc.querySelectorAll('[data-twedr="簽核物件"]')].find(x=>x.id===o)?.querySelector('.signinput_div');
+        const bl=box?toLines(box):[];
+        hidden.push({label:'已刪除意見',lines:bl.length?bl:op,note:delAt[o]?`${delAt[o]} 刪除`:''})}
+      else{const v=versions[o]||[];if(v.length>1&&v[v.length-1]!==a)hidden.push({label:'修正前意見',lines:op})}});
+    let opinion=shown(step.id,hidden);
+    if(!opinion.length&&act&&!(versions[objOf(act)]||[]).slice(0,-1).includes(act))opinion=actOpinion(act);
+    if(!act&&!hidden.length)return null;
+    return{time:stepTime(step),
       unit:txt('[data-twedr="單位"]',info),title:txt('[data-twedr-ext="職稱"]',info),name:txt('[data-twedr="姓名"]',info),
       proxy:txt('[data-twedr-ext="是否為代理"]',info)==='true',
-      area:txt('[data-twedr-ext="簽核區域識別"]',act),opinion};
+      area:txt('[data-twedr-ext="簽核區域識別"]',act||acts[0]),opinion:act?opinion:[],hidden,removed:!act};
   }).filter(Boolean);
+  const logs=entries.filter(l=>!l.removed);
   const counter=logs.filter(l=>l.area==='countersign_signarea');
   const owner=logs.find(l=>l.area==='undertakes_signarea');
   const seal=q('#undertakes_signarea #empName',page);
   const last=counter.length?counter[counter.length-1].time.split(' ')[0]:'';
-  const opinions=logs.filter(l=>l.opinion.length);
+  const opinions=entries.filter(l=>l.opinion.length||l.hidden.length);
   const bar=[...doc.querySelectorAll('[id="條碼"] text')].map(e=>clean(e.textContent)).find(t=>/^\d{8,}$/.test(t))||'';
   const word=q('[data-twedr="發文字號"]');
   const letter=kind==='函'?{
@@ -231,9 +254,14 @@ function build(d){
   if(d.subject)L.push('主旨：'+sp(d.subject),'');
   d.sections.forEach(s=>L.push(s.name+'：',...s.lines.map(sp),''));
   const ops=d.opinions;
-  ops.forEach(c=>L.push('',`> [!quote] ${c.unit} | ${c.title} ${c.name} | ${c.time}`,...c.opinion.map(x=>'> '+sp(x))));
+  ops.forEach(c=>{
+    const who=`${c.unit} | ${c.title} ${c.name} | ${c.time}`;
+    if(c.opinion.length)L.push('',`> [!quote] ${who}`,...c.opinion.map(x=>'> '+sp(x)));
+    // 刪除、修正或隱藏的意見：以 bug callout 區分
+    c.hidden.forEach(h=>L.push('',`> [!bug] ${h.label}：${who}${h.note?'（'+h.note+'）':''}`,...h.lines.map(x=>'> '+sp(x))));
+  });
   // 簽類公文沒有意見時保留空白區塊；來文等沒有簽核資料者不加
-  if(!ops.length&&d.logs.length)L.push('',`> [!quote] 會辦意見（${d.counterUnit}）`,'> ');
+  if(!ops.some(c=>c.opinion.length)&&d.logs.length)L.push('',`> [!quote] 會辦意見（${d.counterUnit}）`,'> ');
   if($('o_to').checked&&d.recipients.length)L.push('',...d.recipients.map(([n,v])=>n+'：'+v));
   const atts=d.attachments.length?d.attachments:(d.attText?[d.attText]:[]);
   if($('o_att').checked&&atts.length)L.push('','附件：',...atts.map((a,i)=>`${i+1}. ${a}`));
@@ -255,9 +283,11 @@ function fillAttrs(){$('attrs').replaceChildren(...[...new Set([...history(),'�
 function render(){$('md').value=cur.text=build(cur)}
 function stats(d){
   $('stats').replaceChildren(...[['承辦','undertakes'],['會辦','countersign'],['核稿','approval'],['決行','instructions']].map(([n,k])=>{
-    const c=d.opinions.filter(o=>o.area===k+'_signarea').length,e=document.createElement('span');
+    const c=d.opinions.filter(o=>o.area===k+'_signarea'&&o.opinion.length).length,e=document.createElement('span');
     e.textContent=`${n}意見 ${c}`;if(!c)e.className='zero';return e}));
   const tag=(t)=>{const e=document.createElement('span');e.textContent=t;$('stats').prepend(e)};
+  const h=d.opinions.reduce((n,o)=>n+o.hidden.length,0);
+  if(h){const e=document.createElement('span');e.textContent=`隱藏意見 ${h}`;e.className='warn';$('stats').append(e)}
   if(d.generic)tag('⚠ 非標準版型，請核對內文');
   tag('類型：'+d.kind)}
 function show(i){cur=docs[i];stats(cur);for(const k in fields)$(fields[k]).value=cur.meta[k];if(cur.text)$('md').value=cur.text;else render()}
