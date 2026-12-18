@@ -51,7 +51,8 @@ button:hover{filter:brightness(1.1)}
 <body>
 <header><div class="wrap">
   <h1>公文轉 Obsidian 筆記</h1>
-  <details><summary>v1.3.0</summary><ul>
+  <details><summary>v1.3.1</summary><ul>
+    <li>v1.3.1 「已載入公文」只保留最近 10 份</li>
     <li>v1.3.0 支援函等其他版型；跨頁條列接回</li>
     <li>v1.2.0 納入承辦單位加註意見；版面改版；顯示意見擷取摘要</li>
     <li>v1.1.0 納入核稿與決行意見；排除刪除重簽的意見</li>
@@ -242,6 +243,7 @@ function build(d){
 }
 
 let docs=[],cur=null,dir=null;
+const MAX_DOCS=10; // 只保留最近載入的 10 份公文
 const fields={name:'f_name',date:'f_date',attr:'f_attr',unit:'f_unit',no:'f_no',person:'f_person',summary:'f_summary'};
 const shortName=s=>s.replace(/^有關/,'').replace(/(一案|乙案)?[，,]?(簽請|請|敬請)[^，。]*。?$/,'').replace(/。$/,'').slice(0,50);
 const safe=s=>(s.replace(/[\\/:*?"<>|#^\[\]]/g,'').trim()||'公文')+'.md';
@@ -270,6 +272,7 @@ async function load(files){
       docs.push(d);
     }catch(e){bad.push(f.name+'：'+e.message)}
   }
+  if(docs.length>MAX_DOCS)docs.splice(0,docs.length-MAX_DOCS);
   if(docs.length){
     $('work').hidden=false;$('drop').classList.add('small');
     $('list').replaceChildren(...docs.map((d,i)=>new Option(`[${d.kind}] ${d.no} ${d.meta.name}`,i)));
